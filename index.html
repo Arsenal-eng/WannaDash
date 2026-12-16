@@ -91,7 +91,7 @@
     hint.textContent='ПРЫГАЙ В РИТМ И ИЗБЕГАЙ ПРЕПЯТСТВИЙ';last=performance.now();requestAnimationFrame(loop);
   }
   function burst(x,y,color,n){for(let i=0;i<n;i++)particles.push({x,y,vx:(Math.random()-.5)*210,vy:-Math.random()*190,life:.35+Math.random()*.25,max:.6,color});}
-  function jump(){if(!running||!player.grounded)return;player.vy=physics.jumpVelocity;player.grounded=false;burst(player.x+player.size/2,groundY,'#45eaff',7);}
+  function jump(){if(!running||!player.grounded)return;player.vy=physics.jumpVelocity;player.grounded=false;burst(player.x+player.size/2+world.camera,groundY,'#45eaff',7);}
   function endGame(){
     if(!running)return;running=false;dead=true;
     document.getElementById('overTitle').textContent='СТОЛКНОВЕНИЕ';
@@ -174,7 +174,7 @@
     player.vy=Math.min(player.vy+physics.gravity*dt,physics.maxFall);player.y+=player.vy*dt;player.grounded=false;
     if(player.vy>=0&&previousBottom<=groundY+1&&player.y+player.size>=groundY){
       player.y=groundY-player.size;player.vy=0;player.grounded=true;
-      if(!wasGrounded)burst(player.x+player.size/2,groundY,'#65eaff',5);
+      if(!wasGrounded)burst(player.x+player.size/2+world.camera,groundY,'#65eaff',5);
     }
     if(!player.grounded)player.rotation+=5.2*dt;
     else{const q=Math.PI/2,target=Math.round(player.rotation/q)*q;player.rotation+=(target-player.rotation)*Math.min(1,dt*22);if(Math.abs(target-player.rotation)<.012)player.rotation=target;}
