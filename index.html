@@ -58,201 +58,141 @@
 </div>
 <script>
 (() => {
-  const canvas = document.getElementById('game');
-  const ctx = canvas.getContext('2d');
-  const startPanel = document.getElementById('start');
-  const overPanel = document.getElementById('over');
-  const distanceEl = document.getElementById('distance');
-  const bar = document.getElementById('bar');
-  const hint = document.getElementById('hint');
-
-  let W=0,H=0,dpr=1, groundY=0, last=0, running=false, dead=false;
-  const world = { speed: 360, distance: 0, targetDistance: 1800, camera: 0 };
-  const player = { x: 150, y: 0, size: 34, vy: 0, rotation: 0, grounded: true };
-  const physics = { gravity: 2300, jumpVelocity: -790, maxFall: 1250 };
-  let obstacles = [];
-  let particles = [];
-
+  const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+  const startPanel=document.getElementById('start'),overPanel=document.getElementById('over');
+  const distanceEl=document.getElementById('distance'),bar=document.getElementById('bar'),hint=document.getElementById('hint');
+  const STEP=1/120, physics={gravity:2300,jumpVelocity:-790,maxFall:1250};
+  const world={speed:360,distance:0,targetDistance:5200,camera:0};
+  const player={x:150,y:0,size:34,vy:0,rotation:0,grounded:true};
+  let W=0,H=0,dpr=1,groundY=0,last=0,accumulator=0,running=false,dead=false;
+  let obstacles=[],particles=[];
   function resize(){
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = canvas.clientWidth; H = canvas.clientHeight;
-    canvas.width = Math.round(W*dpr); canvas.height = Math.round(H*dpr);
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    groundY = H * 0.79;
-    if (player.grounded) player.y = groundY-player.size;
+    const oldGround=groundY;dpr=Math.min(window.devicePixelRatio||1,2);
+    W=canvas.clientWidth;H=canvas.clientHeight;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);groundY=H*.79;
+    if(player.grounded||player.y+player.size>=oldGround)player.y=groundY-player.size;
     draw();
   }
-  window.addEventListener('resize', resize);
-
+  window.addEventListener('resize',resize);
+  function addSpike(x,h=42,w=34){obstacles.push({type:'spike',x,w,h});}
+  function addBlock(x,w=42,h=42){obstacles.push({type:'block',x,w,h});}
+  function buildLevel(){
+    obstacles=[];const origin=W+260;
+    const pattern=[[300,'s',42],[650,'s',42],[820,'s',42],[1110,'s',66],[1450,'s',42],[1580,'s',42],[1900,'b',42],[2190,'s',42],[2320,'s',42],[2600,'s',66],[2940,'b',42],[3240,'s',42],[3380,'s',42],[3720,'s',66],[4080,'b',42],[4390,'s',42],[4520,'s',42],[4860,'s',66]];
+    for(const [offset,type,h] of pattern){const x=origin+offset-300;if(type==='b')addBlock(x,42,h);else addSpike(x,h,34);}
+    addSpike(origin+520);addSpike(origin+558);addSpike(origin+2810);addSpike(origin+2848);
+    obstacles.sort((a,b)=>a.x-b.x);world.targetDistance=5200;
+  }
   function reset(){
-    world.distance=0; world.camera=0; world.speed=360;
-    player.x=Math.max(95,Math.min(150,W*.22)); player.y=groundY-player.size;
-    player.vy=0; player.rotation=0; player.grounded=true;
-    obstacles = [];
-    particles=[];
-    // A readable first sequence, followed by regularly spaced obstacles.
-    let x= W+260;
-    for(let i=0;i<16;i++){
-      const gap = i<3 ? 310 : 280 + Math.random()*115;
-      x += gap;
-      obstacles.push({x, w:34, h: i%5===3 ? 66 : 42, type:'spike'});
-      if(i%6===4) obstacles.push({x:x+115,w:34,h:42,type:'spike'});
-    }
-    distanceEl.textContent='000';
-    bar.style.width='0%';
-    dead=false; running=true;
-    startPanel.classList.add('hidden'); overPanel.classList.add('hidden');
-    hint.textContent='ПРЫГАЙ В РИТМ И ИЗБЕГАЙ ШИПОВ';
-    last=performance.now();
-    requestAnimationFrame(loop);
+    world.distance=0;world.camera=0;world.speed=360;player.x=Math.max(95,Math.min(150,W*.22));
+    player.y=groundY-player.size;player.vy=0;player.rotation=0;player.grounded=true;
+    particles=[];accumulator=0;dead=false;buildLevel();distanceEl.textContent='000';bar.style.width='0%';
+    running=true;startPanel.classList.add('hidden');overPanel.classList.add('hidden');
+    hint.textContent='ПРЫГАЙ В РИТМ И ИЗБЕГАЙ ПРЕПЯТСТВИЙ';last=performance.now();requestAnimationFrame(loop);
   }
-  function jump(){
-    if(!running) return;
-    if(player.grounded){
-      player.vy=physics.jumpVelocity;
-      player.grounded=false;
-      burst(player.x+player.size/2, groundY, '#45eaff', 8);
-    }
-  }
-  function burst(x,y,color,n){
-    for(let i=0;i<n;i++) particles.push({x,y,vx:(Math.random()-.5)*210,vy:-Math.random()*190,life:.35+Math.random()*.25,max:.6,color});
-  }
+  function burst(x,y,color,n){for(let i=0;i<n;i++)particles.push({x,y,vx:(Math.random()-.5)*210,vy:-Math.random()*190,life:.35+Math.random()*.25,max:.6,color});}
+  function jump(){if(!running||!player.grounded)return;player.vy=physics.jumpVelocity;player.grounded=false;burst(player.x+player.size/2,groundY,'#45eaff',7);}
   function endGame(){
-    running=false; dead=true;
+    if(!running)return;running=false;dead=true;
     document.getElementById('overTitle').textContent='СТОЛКНОВЕНИЕ';
-    document.getElementById('result').textContent=`Дистанция: ${Math.floor(world.distance/10)} м. Каждый хороший ран начинается с одного плохого.`;
-    overPanel.classList.remove('hidden');
-    hint.textContent='ЗАБЕГ ОКОНЧЕН';
+    document.getElementById('result').textContent='Дистанция: '+Math.floor(world.distance/10)+' м. Ошибка разобрана. Следующий ран будет лучше.';
+    overPanel.classList.remove('hidden');hint.textContent='ЗАБЕГ ОКОНЧЕН';
   }
-
+  function winGame(){
+    running=false;document.getElementById('overTitle').textContent='УРОВЕНЬ ПРОЙДЕН';
+    document.getElementById('result').textContent='Первый уровень WannaDash пройден. Это уже не тестовый отрезок.';
+    document.getElementById('retry').textContent='ЕЩЁ РАЗ';overPanel.classList.remove('hidden');hint.textContent='ПЕРВЫЙ УРОВЕНЬ ПРОЙДЕН';
+  }
   function roundedRect(x,y,w,h,r,fill,stroke){
-    ctx.beginPath(); ctx.roundRect(x,y,w,h,r);
-    if(fill){ctx.fillStyle=fill;ctx.fill();}
-    if(stroke){ctx.strokeStyle=stroke;ctx.stroke();}
+    ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.stroke();}
   }
   function drawBackground(){
-    const g=ctx.createLinearGradient(0,0,0,H);
-    g.addColorStop(0,'#111a43'); g.addColorStop(.58,'#172452'); g.addColorStop(1,'#10152c');
-    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
-    // distant glow
-    const glow=ctx.createRadialGradient(W*.72,H*.34,5,W*.72,H*.34,H*.65);
-    glow.addColorStop(0,'#395bbd44'); glow.addColorStop(1,'#17245200');
-    ctx.fillStyle=glow; ctx.fillRect(0,0,W,H);
-    // parallax skyline
-    const offset=(world.camera*.18)%180;
-    for(let i=-1;i<Math.ceil(W/180)+2;i++){
-      const x=i*180-offset;
-      const bh=70+((i*37+91)%95);
-      ctx.fillStyle='#25366a66';
-      ctx.fillRect(x,groundY-bh-18,112,bh);
-      ctx.fillStyle='#5e7cc022';
-      for(let wy=groundY-bh+12;wy<groundY-24;wy+=19)
-        for(let wx=x+12;wx<x+100;wx+=22) ctx.fillRect(wx,wy,5,7);
+    const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#101735');g.addColorStop(.58,'#17254b');g.addColorStop(1,'#0b1024');
+    ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    const glow=ctx.createRadialGradient(W*.7,H*.32,5,W*.7,H*.32,H*.7);glow.addColorStop(0,'#3a69b944');glow.addColorStop(1,'#17245200');ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);
+    const offset=(world.camera*.18)%160;
+    for(let i=-1;i<Math.ceil(W/160)+2;i++){
+      const x=i*160-offset,bh=65+((i*37+91)%90);ctx.fillStyle='#24345f';ctx.fillRect(x,groundY-bh-18,104,bh);
+      ctx.fillStyle='#7195d033';for(let wy=groundY-bh+12;wy<groundY-24;wy+=18)for(let wx=x+12;wx<x+94;wx+=21)ctx.fillRect(wx,wy,5,7);
     }
-    // stars / grid
-    for(let i=0;i<42;i++){
-      const x=((i*137-world.camera*.06)%(W+40)+W+40)%(W+40);
-      const y=35+(i*71)%(groundY-90);
-      ctx.fillStyle=`rgba(166,211,255,${.18+(i%4)*.08})`;
-      ctx.fillRect(x,y,2,2);
-    }
-    ctx.strokeStyle='#7fa4ff12'; ctx.lineWidth=1;
-    for(let y=groundY-150;y<groundY;y+=30){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+    for(let i=0;i<48;i++){const x=((i*137-world.camera*.06)%(W+40)+W+40)%(W+40),y=30+(i*71)%(Math.max(1,groundY-80));ctx.fillStyle='rgba(190,220,255,'+(.16+(i%4)*.07)+')';ctx.fillRect(x,y,2,2);}
+    ctx.strokeStyle='#7fa4ff18';ctx.lineWidth=1;for(let y=groundY-150;y<groundY;y+=30){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
   }
   function drawGround(){
-    ctx.fillStyle='#111a36'; ctx.fillRect(0,groundY,W,H-groundY);
-    const grad=ctx.createLinearGradient(0,groundY,0,groundY+18);
-    grad.addColorStop(0,'#48eaff');grad.addColorStop(1,'#536cff');
-    ctx.fillStyle=grad;ctx.fillRect(0,groundY,W,4);
-    const tile=48, off=world.camera%tile;
-    for(let x=-off;x<W+tile;x+=tile){
-      ctx.fillStyle='#26375f';ctx.fillRect(x,groundY+5,tile-2, H-groundY);
-      ctx.strokeStyle='#4b679d55';ctx.strokeRect(x,groundY+5,tile-2, H-groundY);
-    }
-    ctx.fillStyle='#36dcff22';ctx.fillRect(0,groundY+4,W,2);
+    ctx.fillStyle='#101a36';ctx.fillRect(0,groundY,W,H-groundY);
+    const grad=ctx.createLinearGradient(0,groundY,0,groundY+18);grad.addColorStop(0,'#53edff');grad.addColorStop(1,'#6274ff');ctx.fillStyle=grad;ctx.fillRect(0,groundY,W,4);
+    const tile=42,off=world.camera%tile;for(let x=-off;x<W+tile;x+=tile){ctx.fillStyle='#24345d';ctx.fillRect(x,groundY+5,tile-2,H-groundY);ctx.strokeStyle='#536fa055';ctx.strokeRect(x,groundY+5,tile-2,H-groundY);ctx.fillStyle='#6b8fc022';ctx.fillRect(x+5,groundY+11,5,5);}
   }
   function drawPlayer(){
-    const s=player.size, cx=player.x+s/2, cy=player.y+s/2;
-    ctx.save();ctx.translate(cx,cy);ctx.rotate(player.rotation);
-    ctx.shadowColor='#36eaff';ctx.shadowBlur=22;
-    const gr=ctx.createLinearGradient(-s/2,-s/2,s/2,s/2);
-    gr.addColorStop(0,'#83fbff');gr.addColorStop(.5,'#38cfff');gr.addColorStop(1,'#6878ff');
-    roundedRect(-s/2,-s/2,s,s,5,gr,'#d7ffff');
-    ctx.shadowBlur=0;
-    roundedRect(-s*.23,-s*.2,s*.17,s*.17,2,'#10234c');
-    roundedRect(s*.08,-s*.2,s*.17,s*.17,2,'#10234c');
-    ctx.fillStyle='#10234c';ctx.fillRect(-s*.19,s*.17,s*.38,3);
-    ctx.restore();
+    const s=player.size;ctx.save();ctx.translate(player.x+s/2,player.y+s/2);ctx.rotate(player.rotation);ctx.shadowColor='#36eaff';ctx.shadowBlur=18;
+    const gr=ctx.createLinearGradient(-s/2,-s/2,s/2,s/2);gr.addColorStop(0,'#b5ffff');gr.addColorStop(.48,'#45dfff');gr.addColorStop(1,'#697cff');
+    roundedRect(-s/2,-s/2,s,s,2,gr,'#e5ffff');ctx.shadowBlur=0;ctx.fillStyle='#10234c';
+    ctx.fillRect(-s*.23,-s*.2,s*.17,s*.17);ctx.fillRect(s*.08,-s*.2,s*.17,s*.17);ctx.fillRect(-s*.19,s*.17,s*.38,3);ctx.restore();
   }
   function drawObstacles(){
-    for(const o of obstacles){
-      const x=o.x-world.camera;
-      if(x<-80||x>W+80)continue;
-      ctx.save();ctx.shadowColor='#ff4f9a';ctx.shadowBlur=17;
-      ctx.beginPath();ctx.moveTo(x,groundY);ctx.lineTo(x+o.w/2,groundY-o.h);ctx.lineTo(x+o.w,groundY);ctx.closePath();
-      const gr=ctx.createLinearGradient(x,groundY-o.h,x,groundY);
-      gr.addColorStop(0,'#ffb0d1');gr.addColorStop(1,'#ff397e');
-      ctx.fillStyle=gr;ctx.fill();
-      ctx.strokeStyle='#ffe0ed';ctx.lineWidth=2;ctx.stroke();
-      ctx.restore();
+    for(const o of obstacles){const x=o.x-world.camera;if(x<-90||x>W+90)continue;
+      if(o.type==='spike'){
+        ctx.save();ctx.shadowColor='#ff477f';ctx.shadowBlur=13;ctx.beginPath();ctx.moveTo(x,groundY);ctx.lineTo(x+o.w/2,groundY-o.h);ctx.lineTo(x+o.w,groundY);ctx.closePath();
+        const gr=ctx.createLinearGradient(x,groundY-o.h,x,groundY);gr.addColorStop(0,'#ffd0e1');gr.addColorStop(1,'#ff4384');ctx.fillStyle=gr;ctx.fill();ctx.strokeStyle='#fff0f6';ctx.lineWidth=2;ctx.stroke();ctx.restore();
+      }else{
+        ctx.save();ctx.shadowColor='#54eaff';ctx.shadowBlur=12;ctx.fillStyle='#3155a0';ctx.fillRect(x,groundY-o.h,o.w,o.h);
+        ctx.strokeStyle='#b7faff';ctx.lineWidth=2;ctx.strokeRect(x+1,groundY-o.h+1,o.w-2,o.h-2);ctx.fillStyle='#5e8bd0';ctx.fillRect(x+7,groundY-o.h+7,o.w-14,o.h-14);ctx.restore();
+      }
     }
   }
   function drawParticles(dt=0){
-    for(const p of particles){
-      p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=600*dt;
-      ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.fillRect(p.x-world.camera,p.y,4,4);
-    }
+    for(const p of particles){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=600*dt;ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.fillRect(p.x-world.camera,p.y,4,4);}
     ctx.globalAlpha=1;particles=particles.filter(p=>p.life>0);
   }
-  function draw(){
-    if(!W||!H)return;
-    drawBackground();drawGround();drawObstacles();drawPlayer();drawParticles();
+  function draw(){if(!W||!H)return;drawBackground();drawGround();drawObstacles();drawPlayer();drawParticles();}
+  // Separating-axis polygon test: exact rectangle-vs-triangle overlap, not a sampled guess.
+  function polygonsOverlap(a,b){
+    for(const poly of [a,b])for(let i=0;i<poly.length;i++){
+      const p1=poly[i],p2=poly[(i+1)%poly.length],ax=-(p2.y-p1.y),ay=p2.x-p1.x;
+      let amin=Infinity,amax=-Infinity,bmin=Infinity,bmax=-Infinity;
+      for(const p of a){const v=p.x*ax+p.y*ay;amin=Math.min(amin,v);amax=Math.max(amax,v);}
+      for(const p of b){const v=p.x*ax+p.y*ay;bmin=Math.min(bmin,v);bmax=Math.max(bmax,v);}
+      if(amax<bmin||bmax<amin)return false;
+    }
+    return true;
+  }
+  function collide(){
+    const l=player.x+4,r=player.x+player.size-4,t=player.y+4,b=player.y+player.size-3;
+    const rect=[{x:l,y:t},{x:r,y:t},{x:r,y:b},{x:l,y:b}];
+    for(const o of obstacles){
+      const ox=o.x-world.camera;if(ox>r+2||ox+o.w<l-2)continue;
+      if(o.type==='spike'){
+        const tri=[{x:ox,y:groundY},{x:ox+o.w/2,y:groundY-o.h},{x:ox+o.w,y:groundY}];
+        if(polygonsOverlap(rect,tri))return true;
+      }else if(r>ox+2&&l<ox+o.w-2&&b>groundY-o.h+2&&t<groundY-1)return true;
+    }
+    return false;
+  }
+  function physicsStep(dt){
+    world.distance+=world.speed*dt;world.camera+=world.speed*dt;
+    const wasGrounded=player.grounded,previousBottom=player.y+player.size;
+    player.vy=Math.min(player.vy+physics.gravity*dt,physics.maxFall);player.y+=player.vy*dt;player.grounded=false;
+    if(player.vy>=0&&previousBottom<=groundY+1&&player.y+player.size>=groundY){
+      player.y=groundY-player.size;player.vy=0;player.grounded=true;
+      if(!wasGrounded)burst(player.x+player.size/2,groundY,'#65eaff',5);
+    }
+    if(!player.grounded)player.rotation+=5.2*dt;
+    else{const q=Math.PI/2,target=Math.round(player.rotation/q)*q;player.rotation+=(target-player.rotation)*Math.min(1,dt*22);if(Math.abs(target-player.rotation)<.012)player.rotation=target;}
+    if(collide()){endGame();return;}
+    distanceEl.textContent=String(Math.floor(world.distance/10)).padStart(3,'0');
+    bar.style.width=Math.min(100,world.distance/world.targetDistance*100)+'%';
+    if(world.distance>=world.targetDistance)winGame();
   }
   function loop(now){
-    if(!running)return;
-    const dt=Math.min((now-last)/1000,.033);last=now;
-    world.distance += world.speed*dt;
-    world.camera += world.speed*dt;
-    // Keep speed steady for this first movement/physics test.
-    player.vy=Math.min(player.vy+physics.gravity*dt,physics.maxFall);
-    player.y+=player.vy*dt;
-    if(player.y+player.size>=groundY){
-      player.y=groundY-player.size;player.vy=0;
-      if(!player.grounded) burst(player.x+player.size/2,groundY,'#65eaff',4);
-      player.grounded=true;
-    } else player.grounded=false;
-    if(!player.grounded) player.rotation += 5.2*dt;
-    else {
-      const quarter=Math.PI/2;
-      player.rotation += (Math.round(player.rotation/quarter)*quarter-player.rotation)*Math.min(1,dt*18);
-    }
-    // Collision uses a slightly inset hitbox, as in many platform games.
-    const px=player.x+5, py=player.y+4, ps=player.size-10;
-    for(const o of obstacles){
-      const ox=o.x-world.camera;
-      if(ox>player.x+player.size+10||ox+o.w<player.x-10)continue;
-      // Triangle collision approximation: sample the triangle's upper profile.
-      const sampleX=Math.max(ox,px+ps*.25);
-      const rel=Math.max(0,Math.min(1,(sampleX-ox)/o.w));
-      const surface=groundY-o.h*(rel<.5?rel*2:(1-rel)*2);
-      if(px+ps>ox+5 && px<ox+o.w-5 && py+ps>surface+5){endGame();break;}
-    }
-    // Distance/progress is deliberately capped for this short prototype.
-    const d=Math.floor(world.distance/10);
-    distanceEl.textContent=String(d).padStart(3,'0');
-    bar.style.width=Math.min(100,world.distance/world.targetDistance*100)+'%';
-    if(world.distance>world.targetDistance){running=false;hint.textContent='ПЕРВЫЙ РУБЕЖ ПРОЙДЕН';overPanel.classList.remove('hidden');document.getElementById('overTitle').textContent='УРОВЕНЬ ПРОЙДЕН';document.getElementById('result').textContent='Отлично! Ты прошёл тестовый отрезок WannaDash.';document.getElementById('retry').textContent='ЕЩЁ РАЗ';}
-    drawFrame(dt);
-    if(running)requestAnimationFrame(loop);
+    if(!running)return;const frame=Math.min((now-last)/1000,.1);last=now;accumulator+=frame;let steps=0;
+    while(accumulator>=STEP&&steps<12&&running){physicsStep(STEP);accumulator-=STEP;steps++;}
+    if(steps===12)accumulator=0;drawFrame(frame);if(running)requestAnimationFrame(loop);
   }
-  function drawFrame(dt){
-    drawBackground();drawGround();drawObstacles();drawPlayer();drawParticles(dt);
-  }
-  function action(){if(!running){if(!dead&&!startPanel.classList.contains('hidden'))return;return;}jump();}
+  function drawFrame(dt){drawBackground();drawGround();drawObstacles();drawPlayer();drawParticles(dt);}
+  function action(){if(running)jump();}
   canvas.addEventListener('pointerdown',e=>{e.preventDefault();action();});
   window.addEventListener('keydown',e=>{if(['Space','ArrowUp','KeyW'].includes(e.code)){e.preventDefault();if(!running&&!startPanel.classList.contains('hidden'))return;action();}});
-  document.getElementById('play').addEventListener('click',reset);
-  document.getElementById('retry').addEventListener('click',reset);
+  document.getElementById('play').addEventListener('click',reset);document.getElementById('retry').addEventListener('click',reset);
   resize();
 })();
 </script>
